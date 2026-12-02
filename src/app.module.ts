@@ -1,10 +1,19 @@
 import { Module } from '@nestjs/common';
-import { AppController } from './app.controller';
-import { AppService } from './app.service';
+import { AuthModule } from './auth/auth.module';
+import { CidadaoModule } from './cidadaos/cidadao.module';
+import { PrismaModule } from './prisma/prisma.module';
+import { PessoaModule } from './pessoas/pessoa.module';
+import { ProfissionalModule } from './profissionais/profissional.module';
 
 @Module({
-  imports: [],
-  controllers: [AppController],
-  providers: [AppService],
+  imports: [
+    PrismaModule,
+    AuthModule,
+    PessoaModule,
+    CidadaoModule,
+    ProfissionalModule,
+  ],
+  controllers: [],
+  providers: [],
 })
 export class AppModule {}

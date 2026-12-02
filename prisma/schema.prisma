@@ -1,0 +1,540 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TipoTenant {
+  SECRETARIA
+  UNIDADE
+}
+
+enum StatusCadastro {
+  ATIVO
+  INATIVO
+}
+
+enum StatusConta {
+  ATIVA
+  BLOQUEADA
+}
+
+enum PapelProfissional {
+  GESTOR
+  ADMIN_UNIDADE
+  ATENDENTE
+}
+
+enum StatusVinculo {
+  ATIVO
+  SUSPENSO
+  ENCERRADO
+}
+
+enum OrigemAgendamento {
+  PORTAL_CIDADAO
+  PRESENCIAL_ASSISTIDO
+}
+
+/// Modalidade de realização, independente de quem fez a reserva.
+enum ModalidadeAtendimento {
+  PRESENCIAL
+  ONLINE
+}
+
+enum FormaAcessoServico {
+  COM_AGENDAMENTO
+  ORDEM_CHEGADA
+}
+
+enum StatusAgendamento {
+  AGENDADO
+  ATENDIDO
+  NAO_COMPARECEU
+  CANCELADO
+}
+
+enum TipoEventoAgendamento {
+  CRIADO
+  REAGENDADO
+  ATENDIDO
+  NAO_COMPARECEU
+  CANCELADO
+}
+
+enum TipoEntradaAtendimento {
+  AGENDADO
+  ORDEM_CHEGADA
+}
+
+enum StatusAtendimento {
+  AGUARDANDO
+  EM_ATENDIMENTO
+  CONCLUIDO
+}
+
+enum TipoPrioridade {
+  TEA
+  IDOSO_60_79
+  IDOSO_80_MAIS
+  PCD
+}
+
+enum NivelPrioridade {
+  COMUM
+  PRIORITARIA
+  MAXIMA
+}
+
+enum TipoEventoAtendimento {
+  REGISTRADO
+  PRIORIDADE_ATUALIZADA
+  INICIADO
+  CONCLUIDO
+}
+
+enum TipoAutorEvento {
+  CIDADAO
+  PROFISSIONAL
+  SISTEMA
+}
+
+enum TipoNotificacao {
+  CONFIRMACAO
+  LEMBRETE
+  REAGENDAMENTO
+  CANCELAMENTO
+}
+
+enum StatusNotificacao {
+  PENDENTE
+  ENVIADA
+  FALHA
+}
+
+/// SECRETARIA é o escopo central da SAS; cada UNIDADE é um tenant operacional.
+model Tenant {
+  id           String         @id @default(uuid()) @db.Uuid
+  codigo       String         @unique @db.VarChar(40)
+  nome         String         @db.VarChar(160)
+  tipo         TipoTenant
+  status       StatusCadastro @default(ATIVO)
+  parentId     String?        @db.Uuid
+  parent       Tenant?        @relation("HierarquiaTenant", fields: [parentId], references: [id], onDelete: Restrict)
+  unidades     Tenant[]       @relation("HierarquiaTenant")
+  endereco     String?        @db.VarChar(255)
+  telefone     String?        @db.VarChar(30)
+  criadoEm     DateTime       @default(now())
+  atualizadoEm DateTime       @updatedAt
+
+  vinculos     VinculoProfissional[]
+  ofertas      OfertaServico[]
+  agendamentos Agendamento[]
+  atendimentos Atendimento[]
+
+  @@index([parentId, status])
+}
+
+/// Identidade civil compartilhada pelos perfis de cidadão e profissional.
+model Pessoa {
+  id             String    @id @default(uuid()) @db.Uuid
+  nomeCompleto   String    @db.VarChar(160)
+  cpf            String?   @unique @db.VarChar(11)
+  dataNascimento DateTime? @db.Date
+  criadoEm       DateTime  @default(now())
+  atualizadoEm   DateTime  @updatedAt
+
+  cidadao      Cidadao?
+  profissional Profissional?
+
+  @@index([nomeCompleto, dataNascimento])
+}
+
+/// Perfil de pessoa atendida. Pode existir sem conta, inclusive por atendimento presencial.
+model Cidadao {
+  id              String   @id @default(uuid()) @db.Uuid
+  pessoaId        String   @unique @db.Uuid
+  pessoa          Pessoa   @relation(fields: [pessoaId], references: [id], onDelete: Restrict)
+  emailContato    String?  @db.VarChar(255)
+  telefoneContato String?  @db.VarChar(30)
+  criadoEm        DateTime @default(now())
+  atualizadoEm    DateTime @updatedAt
+
+  conta          ContaCidadao?
+  agendamentos   Agendamento[]
+  atendimentos   Atendimento[]
+  eventosAutoria EventoAgendamento[] @relation("EventoAutorCidadao")
+}
+
+/// Só existe após verificação da identidade e ativação do acesso ao portal.
+model ContaCidadao {
+  id             String      @id @default(uuid()) @db.Uuid
+  cidadaoId      String      @unique @db.Uuid
+  cidadao        Cidadao     @relation(fields: [cidadaoId], references: [id], onDelete: Restrict)
+  senhaHash      String      @db.VarChar(255)
+  status         StatusConta @default(ATIVA)
+  verificadoEm   DateTime
+  ultimoAcessoEm DateTime?
+  criadoEm       DateTime    @default(now())
+  atualizadoEm   DateTime    @updatedAt
+}
+
+/// Perfil funcional independente do perfil e da conta de cidadão da mesma pessoa.
+model Profissional {
+  id           String   @id @default(uuid()) @db.Uuid
+  pessoaId     String   @unique @db.Uuid
+  pessoa       Pessoa   @relation(fields: [pessoaId], references: [id], onDelete: Restrict)
+  matricula    String?  @unique @db.VarChar(60)
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  conta    ContaProfissional?
+  vinculos VinculoProfissional[]
+}
+
+/// A conta profissional é ativada por convite; o cadastro profissional pode precedê-la.
+model ContaProfissional {
+  id             String       @id @default(uuid()) @db.Uuid
+  profissionalId String       @unique @db.Uuid
+  profissional   Profissional @relation(fields: [profissionalId], references: [id], onDelete: Restrict)
+  senhaHash      String       @db.VarChar(255)
+  status         StatusConta  @default(ATIVA)
+  verificadoEm   DateTime
+  ultimoAcessoEm DateTime?
+  criadoEm       DateTime     @default(now())
+  atualizadoEm   DateTime     @updatedAt
+
+  eventosSelecaoVinculo EventoSelecaoVinculo[]
+}
+
+/// Papel e permissão pertencem ao vínculo, nunca ao profissional em geral.
+model VinculoProfissional {
+  id             String            @id @default(uuid()) @db.Uuid
+  profissionalId String            @db.Uuid
+  profissional   Profissional      @relation(fields: [profissionalId], references: [id], onDelete: Restrict)
+  tenantId       String            @db.Uuid
+  tenant         Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  papel          PapelProfissional
+  status         StatusVinculo     @default(ATIVO)
+  inicioEm       DateTime          @default(now())
+  fimEm          DateTime?
+  criadoEm       DateTime          @default(now())
+  atualizadoEm   DateTime          @updatedAt
+
+  agendamentosCriados     Agendamento[]                   @relation("AgendamentoCriadoPorVinculo")
+  eventosAutoria          EventoAgendamento[]             @relation("EventoAutorVinculo")
+  atendimentosRegistrados Atendimento[]                   @relation("AtendimentoRegistradoPorVinculo")
+  eventosAtendimento      EventoAtendimento[]             @relation("EventoAtendimentoAutorVinculo")
+  formulariosRespondidos  RespostaFormularioAtendimento[] @relation("FormularioRespondidoPorVinculo")
+  eventosSelecaoAnterior  EventoSelecaoVinculo[]          @relation("VinculoAnterior")
+  eventosSelecaoNovo      EventoSelecaoVinculo[]          @relation("VinculoNovo")
+
+  @@unique([profissionalId, tenantId, papel])
+  @@unique([id, tenantId])
+  @@index([tenantId, status])
+}
+
+/// Histórico append-only de seleção e troca de escopo profissional.
+model EventoSelecaoVinculo {
+  id                  String               @id @default(uuid()) @db.Uuid
+  contaProfissionalId String               @db.Uuid
+  contaProfissional   ContaProfissional    @relation(fields: [contaProfissionalId], references: [id], onDelete: Restrict)
+  vinculoAnteriorId   String?              @db.Uuid
+  vinculoAnterior     VinculoProfissional? @relation("VinculoAnterior", fields: [vinculoAnteriorId], references: [id], onDelete: Restrict)
+  vinculoNovoId       String               @db.Uuid
+  vinculoNovo         VinculoProfissional  @relation("VinculoNovo", fields: [vinculoNovoId], references: [id], onDelete: Restrict)
+  criadoEm            DateTime             @default(now())
+
+  @@index([contaProfissionalId, criadoEm])
+  @@index([vinculoNovoId, criadoEm])
+}
+
+/// Catálogo central; a oferta em cada unidade configura duração e capacidade locais.
+model Servico {
+  id           String   @id @default(uuid()) @db.Uuid
+  codigo       String   @unique @db.VarChar(50)
+  nome         String   @db.VarChar(160)
+  descricao    String   @db.Text
+  ativo        Boolean  @default(true)
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  documentos DocumentoServico[]
+  ofertas    OfertaServico[]
+}
+
+model DocumentoServico {
+  id          String  @id @default(uuid()) @db.Uuid
+  servicoId   String  @db.Uuid
+  servico     Servico @relation(fields: [servicoId], references: [id], onDelete: Restrict)
+  nome        String  @db.VarChar(160)
+  obrigatorio Boolean @default(true)
+  ordem       Int     @default(0)
+
+  @@index([servicoId, ordem])
+}
+
+/// Uma unidade publica separadamente a forma de acesso de cada serviço.
+model OfertaServico {
+  id                      String                  @id @default(uuid()) @db.Uuid
+  tenantId                String                  @db.Uuid
+  tenant                  Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  servicoId               String                  @db.Uuid
+  servico                 Servico                 @relation(fields: [servicoId], references: [id], onDelete: Restrict)
+  formaAcesso             FormaAcessoServico      @default(COM_AGENDAMENTO)
+  modalidadesPermitidas   ModalidadeAtendimento[] @default([PRESENCIAL])
+  duracaoMinutos          Int?
+  capacidadePorSlot       Int?
+  antecedenciaMinimaHoras Int?
+  antecedenciaMaximaDias  Int?
+  limiteCancelamentoHoras Int?
+  orientacoesLocais       String?                 @db.Text
+  ativa                   Boolean                 @default(true)
+  criadoEm                DateTime                @default(now())
+  atualizadoEm            DateTime                @updatedAt
+
+  regras       RegraDisponibilidade[]
+  bloqueios    BloqueioAgenda[]
+  slots        Slot[]
+  atendimentos Atendimento[]
+  formularios  FormularioOferta[]
+  filasDiarias FilaDiaria[]
+
+  @@unique([tenantId, servicoId, formaAcesso])
+  @@unique([id, tenantId])
+  @@index([tenantId, ativa])
+}
+
+/// Minutos desde 00:00 no fuso America/Fortaleza; diaSemana: 0=domingo ... 6=sábado.
+model RegraDisponibilidade {
+  id              String                @id @default(uuid()) @db.Uuid
+  ofertaServicoId String                @db.Uuid
+  ofertaServico   OfertaServico         @relation(fields: [ofertaServicoId], references: [id], onDelete: Restrict)
+  modalidade      ModalidadeAtendimento @default(PRESENCIAL)
+  diaSemana       Int
+  inicioMinuto    Int
+  fimMinuto       Int
+  validoDe        DateTime              @db.Date
+  validoAte       DateTime?             @db.Date
+  ativa           Boolean               @default(true)
+  criadoEm        DateTime              @default(now())
+
+  @@index([ofertaServicoId, diaSemana, ativa])
+}
+
+/// Para fechar toda a unidade, criar bloqueios para cada oferta ativa em uma transação.
+model BloqueioAgenda {
+  id                String        @id @default(uuid()) @db.Uuid
+  ofertaServicoId   String        @db.Uuid
+  ofertaServico     OfertaServico @relation(fields: [ofertaServicoId], references: [id], onDelete: Restrict)
+  inicioEm          DateTime
+  fimEm             DateTime
+  motivoOperacional String?       @db.VarChar(160)
+  criadoEm          DateTime      @default(now())
+
+  @@index([ofertaServicoId, inicioEm, fimEm])
+}
+
+/// Vaga materializada. ocupadas muda apenas na mesma transação do agendamento.
+model Slot {
+  id              String                @id @default(uuid()) @db.Uuid
+  tenantId        String                @db.Uuid
+  ofertaServicoId String                @db.Uuid
+  ofertaServico   OfertaServico         @relation(fields: [ofertaServicoId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  modalidade      ModalidadeAtendimento @default(PRESENCIAL)
+  inicioEm        DateTime
+  fimEm           DateTime
+  capacidade      Int
+  ocupadas        Int                   @default(0)
+  ativo           Boolean               @default(true)
+  criadoEm        DateTime              @default(now())
+
+  agendamentos Agendamento[]
+
+  @@unique([ofertaServicoId, modalidade, inicioEm])
+  @@unique([id, tenantId, ofertaServicoId, modalidade])
+  @@index([tenantId, inicioEm, ativo])
+}
+
+/// Contador diário da oferta; incrementado atomicamente em cada check-in ou chegada.
+model FilaDiaria {
+  id              String        @id @default(uuid()) @db.Uuid
+  tenantId        String        @db.Uuid
+  ofertaServicoId String        @db.Uuid
+  ofertaServico   OfertaServico @relation(fields: [ofertaServicoId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  dataLocal       DateTime      @db.Date
+  ultimoNumero    Int           @default(0)
+
+  @@unique([tenantId, ofertaServicoId, dataLocal])
+}
+
+/// A FK composta impede cruzar unidade, oferta, modalidade e slot.
+model Agendamento {
+  id                    String                @id @default(uuid()) @db.Uuid
+  protocolo             String                @unique @db.VarChar(40)
+  cidadaoId             String                @db.Uuid
+  cidadao               Cidadao               @relation(fields: [cidadaoId], references: [id], onDelete: Restrict)
+  tenantId              String                @db.Uuid
+  tenant                Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  ofertaServicoId       String                @db.Uuid
+  slotId                String                @db.Uuid
+  modalidade            ModalidadeAtendimento
+  slot                  Slot                  @relation(fields: [slotId, tenantId, ofertaServicoId, modalidade], references: [id, tenantId, ofertaServicoId, modalidade], onDelete: Restrict)
+  origem                OrigemAgendamento
+  status                StatusAgendamento     @default(AGENDADO)
+  prioridadesDeclaradas TipoPrioridade[]      @default([])
+  criadoPorVinculoId    String?               @db.Uuid
+  criadoPorVinculo      VinculoProfissional?  @relation("AgendamentoCriadoPorVinculo", fields: [criadoPorVinculoId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  chaveIdempotencia     String?               @unique @db.VarChar(80)
+  orientacoesSnapshot   String?               @db.Text
+  documentosSnapshot    Json?
+  criadoEm              DateTime              @default(now())
+  atualizadoEm          DateTime              @updatedAt
+
+  eventos      EventoAgendamento[]
+  notificacoes NotificacaoAgendamento[]
+  atendimento  Atendimento?
+
+  @@unique([id, tenantId])
+  @@unique([id, tenantId, ofertaServicoId, cidadaoId, modalidade])
+  @@index([tenantId, status, criadoEm])
+  @@index([cidadaoId, criadoEm])
+  @@index([slotId, status])
+}
+
+/// Execução do serviço. Pode existir sem agendamento quando a oferta é por chegada.
+model Atendimento {
+  id                     String                 @id @default(uuid()) @db.Uuid
+  tenantId               String                 @db.Uuid
+  tenant                 Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  ofertaServicoId        String                 @db.Uuid
+  ofertaServico          OfertaServico          @relation(fields: [ofertaServicoId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  cidadaoId              String                 @db.Uuid
+  cidadao                Cidadao                @relation(fields: [cidadaoId], references: [id], onDelete: Restrict)
+  agendamentoId          String?                @unique @db.Uuid
+  agendamento            Agendamento?           @relation(fields: [agendamentoId, tenantId, ofertaServicoId, cidadaoId, modalidade], references: [id, tenantId, ofertaServicoId, cidadaoId, modalidade], onDelete: Restrict)
+  entrada                TipoEntradaAtendimento
+  modalidade             ModalidadeAtendimento  @default(PRESENCIAL)
+  status                 StatusAtendimento      @default(AGUARDANDO)
+  prioridadesConfirmadas TipoPrioridade[]       @default([])
+  nivelPrioridade        NivelPrioridade        @default(COMUM)
+  chegadaEm              DateTime               @default(now())
+  dataFila               DateTime               @db.Date
+  numeroFila             Int
+  iniciadoEm             DateTime?
+  concluidoEm            DateTime?
+  registradoPorVinculoId String                 @db.Uuid
+  registradoPorVinculo   VinculoProfissional    @relation("AtendimentoRegistradoPorVinculo", fields: [registradoPorVinculoId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  criadoEm               DateTime               @default(now())
+  atualizadoEm           DateTime               @updatedAt
+
+  respostaFormulario RespostaFormularioAtendimento?
+  eventos            EventoAtendimento[]
+
+  @@unique([id, tenantId])
+  @@unique([id, tenantId, ofertaServicoId])
+  @@unique([agendamentoId, tenantId, ofertaServicoId, cidadaoId, modalidade])
+  @@unique([tenantId, ofertaServicoId, dataFila, numeroFila])
+  @@index([tenantId, status, nivelPrioridade, chegadaEm])
+  @@index([tenantId, ofertaServicoId, dataFila, nivelPrioridade, numeroFila])
+  @@index([cidadaoId, criadoEm])
+}
+
+/// Formulário versionado da oferta de uma unidade; não altera outros tenants.
+model FormularioOferta {
+  id              String        @id @default(uuid()) @db.Uuid
+  tenantId        String        @db.Uuid
+  ofertaServicoId String        @db.Uuid
+  ofertaServico   OfertaServico @relation(fields: [ofertaServicoId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  versao          Int
+  titulo          String        @db.VarChar(160)
+  campos          Json
+  ativo           Boolean       @default(true)
+  criadoEm        DateTime      @default(now())
+
+  respostas RespostaFormularioAtendimento[]
+
+  @@unique([ofertaServicoId, versao])
+  @@unique([id, tenantId, ofertaServicoId])
+  @@index([tenantId, ofertaServicoId, ativo])
+}
+
+/// Uma consulta concluída guarda a versão exata do formulário preenchido.
+model RespostaFormularioAtendimento {
+  id                     String              @id @default(uuid()) @db.Uuid
+  tenantId               String              @db.Uuid
+  ofertaServicoId        String              @db.Uuid
+  atendimentoId          String              @unique @db.Uuid
+  atendimento            Atendimento         @relation(fields: [atendimentoId, tenantId, ofertaServicoId], references: [id, tenantId, ofertaServicoId], onDelete: Restrict)
+  formularioId           String              @db.Uuid
+  formulario             FormularioOferta    @relation(fields: [formularioId, tenantId, ofertaServicoId], references: [id, tenantId, ofertaServicoId], onDelete: Restrict)
+  respostas              Json
+  preenchidoPorVinculoId String              @db.Uuid
+  preenchidoPorVinculo   VinculoProfissional @relation("FormularioRespondidoPorVinculo", fields: [preenchidoPorVinculoId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  criadoEm               DateTime            @default(now())
+  atualizadoEm           DateTime            @updatedAt
+
+  @@unique([atendimentoId, tenantId, ofertaServicoId])
+  @@index([tenantId, formularioId])
+}
+
+/// Auditoria do trabalho realizado, inclusive mudança da prioridade na fila.
+model EventoAtendimento {
+  id             String                @id @default(uuid()) @db.Uuid
+  tenantId       String                @db.Uuid
+  atendimentoId  String                @db.Uuid
+  atendimento    Atendimento           @relation(fields: [atendimentoId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  tipo           TipoEventoAtendimento
+  statusAnterior StatusAtendimento?
+  statusNovo     StatusAtendimento?
+  autorVinculoId String                @db.Uuid
+  autorVinculo   VinculoProfissional   @relation("EventoAtendimentoAutorVinculo", fields: [autorVinculoId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  criadoEm       DateTime              @default(now())
+
+  @@index([tenantId, atendimentoId, criadoEm])
+}
+
+/// Histórico append-only: transições, reagendamento e ator responsável.
+model EventoAgendamento {
+  id                String                @id @default(uuid()) @db.Uuid
+  agendamentoId     String                @db.Uuid
+  tenantId          String                @db.Uuid
+  agendamento       Agendamento           @relation(fields: [agendamentoId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  tipo              TipoEventoAgendamento
+  statusAnterior    StatusAgendamento?
+  statusNovo        StatusAgendamento?
+  slotAnteriorId    String?               @db.Uuid
+  slotNovoId        String?               @db.Uuid
+  autorTipo         TipoAutorEvento
+  autorCidadaoId    String?               @db.Uuid
+  autorCidadao      Cidadao?              @relation("EventoAutorCidadao", fields: [autorCidadaoId], references: [id], onDelete: Restrict)
+  autorVinculoId    String?               @db.Uuid
+  autorVinculo      VinculoProfissional?  @relation("EventoAutorVinculo", fields: [autorVinculoId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  motivoOperacional String?               @db.VarChar(160)
+  criadoEm          DateTime              @default(now())
+
+  @@index([tenantId, agendamentoId, criadoEm])
+}
+
+/// Outbox de e-mail: o worker consulta o contato autorizado no momento do envio.
+model NotificacaoAgendamento {
+  id            String            @id @default(uuid()) @db.Uuid
+  agendamentoId String            @db.Uuid
+  tenantId      String            @db.Uuid
+  agendamento   Agendamento       @relation(fields: [agendamentoId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  tipo          TipoNotificacao
+  status        StatusNotificacao @default(PENDENTE)
+  tentativas    Int               @default(0)
+  agendadaPara  DateTime
+  enviadaEm     DateTime?
+  codigoErro    String?           @db.VarChar(80)
+  chaveEvento   String            @unique @db.VarChar(120)
+  criadoEm      DateTime          @default(now())
+  atualizadoEm  DateTime          @updatedAt
+
+  @@index([status, agendadaPara])
+  @@index([tenantId, agendamentoId])
+}

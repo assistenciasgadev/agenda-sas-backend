@@ -31,6 +31,69 @@
 $ yarn install
 ```
 
+## Database seed
+
+The seed creates or reuses a person, professional profile, active `GESTOR`
+account, and link to an active `SECRETARIA` tenant. Set these environment
+variables, then run `yarn db:seed`:
+
+- `DATABASE_URL`
+- `SEED_GESTOR_NOME`
+- `SEED_GESTOR_CPF`
+- `SEED_GESTOR_SENHA` (at least 12 characters)
+
+Optionally set `SEED_GESTOR_MATRICULA`, `SEED_SECRETARIA_CODIGO`, and
+`SEED_SECRETARIA_NOME`. The seed is safe to rerun: existing records are reused
+without changing their values or resetting an existing password.
+The citizen and professional logins both use CPF from the associated `Pessoa`
+record; no email login is stored on either account. After seeding, sign in at
+`POST /auth/profissional/login` with the seeded CPF and `SEED_GESTOR_SENHA`.
+
+## Authentication
+
+Configure `DATABASE_URL` and a `JWT_SECRET` containing at least 32 bytes before
+starting the API. Generate a secret with `openssl rand -base64 32`.
+
+- `POST /auth/cidadao/login` accepts `{ "cpf": "52998224725", "password": "..." }`.
+- `POST /auth/profissional/login` accepts the same body and returns the
+  professional's active links.
+- `POST /auth/profissional/vinculo` accepts `{ "vinculoId": "..." }` with the
+  professional's login token and returns a token scoped to that active link.
+
+CPF may be sent with or without punctuation. Both endpoints return a 15-minute
+Bearer access token, reject blocked accounts, and return the same response for
+invalid credentials.
+
+## Pessoa
+
+- `GET /cidadaos/me` returns the authenticated citizen's profile, contact
+  details, and basic identity information.
+- `GET /profissionais/me` returns the authenticated professional's profile and
+  current active links to tenants.
+- `POST /profissionais` creates a professional profile, reusing an existing
+  person by CPF when available.
+- `POST /profissionais/:profissionalId/vinculos` creates a separate professional
+  link. `ADMIN_UNIDADE` is restricted to the selected unit; `GESTOR` may target
+  any active tenant with a compatible role.
+- `GET /pessoas/me` returns only the identity associated with the authenticated
+  citizen session.
+- `GET /pessoas/cpf/:cpf` looks up minimal identity data for a professional
+  with an active `ADMIN_UNIDADE` or `ATENDENTE` link in a unit.
+- `POST /pessoas/cidadaos` creates or reuses a person by exact CPF and ensures
+  a `Cidadao` profile exists; it never creates a citizen login or password.
+
+Professional operations with cargo restrictions require a selected, active
+link. The server rechecks the account, link, tenant, and role on each request;
+`GET /profissionais/me` only requires a professional session. Identity matches
+use CPF only; name and date of birth never merge records. Link selections are
+stored append-only in `EventoSelecaoVinculo`, which must be included in the
+database migration before deploying this flow.
+
+The `@Roles(...)` decorator declares the allowed roles for each protected
+controller route. Professional creation and link management require an active
+`GESTOR` or `ADMIN_UNIDADE` scope; profile lookup is available to any
+professional session.
+
 ## Compile and run the project
 
 ```bash
