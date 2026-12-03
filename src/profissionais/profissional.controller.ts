@@ -7,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -17,6 +18,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import type { PrincipalAutenticado } from '../auth/auth.types';
 import { CriarProfissionalDto } from './dto/criar-profissional.dto';
 import { CriarVinculoProfissionalDto } from './dto/criar-vinculo-profissional.dto';
+import { ListarProfissionaisQueryDto } from './dto/listar-profissionais-query.dto';
 import { ProfissionalService } from './profissional.service';
 
 @Controller('profissionais')
@@ -43,6 +45,15 @@ export class ProfissionalController {
     }
 
     return profissional;
+  }
+
+  @Get()
+  @Roles('GESTOR', 'ADMIN_UNIDADE')
+  listar(
+    @CurrentPrincipal() principal: PrincipalAutenticado,
+    @Query() filtros: ListarProfissionaisQueryDto,
+  ) {
+    return this.profissionalService.listar(principal, filtros);
   }
 
   @Post()

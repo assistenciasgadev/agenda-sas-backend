@@ -42,7 +42,7 @@ export class AuthService {
     if (
       !account ||
       account.status !== 'ATIVA' ||
-      !(await verify(password, account.senhaHash))
+      !(await verify(account.senhaHash, password))
     ) {
       throw new UnauthorizedException('Credenciais inválidas');
     }
@@ -130,7 +130,7 @@ export class AuthService {
     if (
       !account ||
       account.status !== 'ATIVA' ||
-      !(await verify(password, account.senhaHash))
+      !(await verify(account.senhaHash, password))
     ) {
       throw new UnauthorizedException('Credenciais inválidas');
     }
@@ -250,5 +250,4 @@ export class AuthService {
   private normalizeCpf(cpf: string): string {
     return cpf.replace(/\D/g, '');
   }
-
 }

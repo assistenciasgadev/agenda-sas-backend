@@ -10,10 +10,91 @@ import { roleMatchesTenant } from '../auth/role-compatibility';
 import type { PrincipalAutenticado } from '../auth/auth.types';
 import type { CriarProfissionalDto } from './dto/criar-profissional.dto';
 import type { CriarVinculoProfissionalDto } from './dto/criar-vinculo-profissional.dto';
+import type { ListarProfissionaisQueryDto } from './dto/listar-profissionais-query.dto';
 
 @Injectable()
 export class ProfissionalService {
   constructor(private readonly prisma: PrismaService) {}
+
+  listar(
+    principal: PrincipalAutenticado,
+    filtros: ListarProfissionaisQueryDto,
+  ) {
+    const escopo = this.obterEscopoListagem(principal);
+    const now = new Date();
+    const vinculoAtivo = {
+      status: 'ATIVO' as const,
+      inicioEm: { lte: now },
+      OR: [{ fimEm: null }, { fimEm: { gt: now } }],
+      tenant: {
+        status: 'ATIVO' as const,
+        ...(escopo.papel === 'GESTOR'
+          ? {
+              OR: [
+                { id: escopo.tenantId, tipo: 'SECRETARIA' as const },
+                { parentId: escopo.tenantId, tipo: 'UNIDADE' as const },
+              ],
+            }
+          : { id: escopo.tenantId, tipo: 'UNIDADE' as const }),
+      },
+    };
+    const nome = filtros.nome?.trim();
+    if (filtros.nome !== undefined && !nome) {
+      throw new BadRequestException('Nome não pode ficar vazio');
+    }
+
+    return this.prisma.profissional.findMany({
+      where: {
+        pessoa: {
+          ...(nome && {
+            nomeCompleto: { contains: nome, mode: 'insensitive' },
+          }),
+          ...(filtros.cpf && {
+            cpf: this.normalizeCpf(filtros.cpf),
+          }),
+        },
+        ...(escopo.papel === 'GESTOR'
+          ? {
+              OR: [
+                { vinculos: { none: {} } },
+                { vinculos: { some: vinculoAtivo } },
+              ],
+            }
+          : { vinculos: { some: vinculoAtivo } }),
+      },
+      orderBy: [{ pessoa: { nomeCompleto: 'asc' } }, { id: 'asc' }],
+      select: {
+        id: true,
+        matricula: true,
+        pessoa: {
+          select: {
+            id: true,
+            nomeCompleto: true,
+            cpf: true,
+          },
+        },
+        vinculos: {
+          where: vinculoAtivo,
+          select: {
+            id: true,
+            papel: true,
+            status: true,
+            inicioEm: true,
+            fimEm: true,
+            tenant: {
+              select: {
+                id: true,
+                codigo: true,
+                nome: true,
+                tipo: true,
+              },
+            },
+          },
+          orderBy: [{ tenant: { nome: 'asc' } }, { papel: 'asc' }],
+        },
+      },
+    });
+  }
 
   async criar(input: CriarProfissionalDto) {
     const dados = this.prepararDados(input);
@@ -258,6 +339,38 @@ export class ProfissionalService {
       dataNascimento,
       matricula,
     };
+  }
+
+  private obterEscopoListagem(principal: PrincipalAutenticado) {
+    if (principal.tipo === 'PROFISSIONAL' && principal.vinculo) {
+      if (
+        principal.vinculo.papel === 'GESTOR' &&
+        principal.vinculo.tipoTenant === 'SECRETARIA'
+      ) {
+        return {
+          papel: 'GESTOR' as const,
+          tenantId: principal.vinculo.tenantId,
+        };
+      }
+
+      if (
+        principal.vinculo.papel === 'ADMIN_UNIDADE' &&
+        principal.vinculo.tipoTenant === 'UNIDADE'
+      ) {
+        return {
+          papel: 'ADMIN_UNIDADE' as const,
+          tenantId: principal.vinculo.tenantId,
+        };
+      }
+    }
+
+    throw new ForbiddenException(
+      'Vínculo sem permissão para listar profissionais',
+    );
+  }
+
+  private normalizeCpf(cpf: string): string {
+    return cpf.replace(/\D/g, '');
   }
 
   private isUniqueConstraintViolation(error: unknown): boolean {

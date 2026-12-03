@@ -4,6 +4,7 @@ import { CidadaoModule } from './cidadaos/cidadao.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PessoaModule } from './pessoas/pessoa.module';
 import { ProfissionalModule } from './profissionais/profissional.module';
+import { UnidadeModule } from './unidades/unidade.module';
 
 @Module({
   imports: [
@@ -12,6 +13,7 @@ import { ProfissionalModule } from './profissionais/profissional.module';
     PessoaModule,
     CidadaoModule,
     ProfissionalModule,
+    UnidadeModule,
   ],
   controllers: [],
   providers: [],

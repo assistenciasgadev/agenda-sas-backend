@@ -70,6 +70,11 @@ invalid credentials.
   details, and basic identity information.
 - `GET /profissionais/me` returns the authenticated professional's profile and
   current active links to tenants.
+- `GET /profissionais?nome=Maria&cpf=52998224725` lists professionals with
+  optional partial, case-insensitive name and exact CPF filters. A `GESTOR`
+  sees unlinked profiles and active links in their selected secretariat and its
+  units; an `ADMIN_UNIDADE` sees only professionals linked to their selected
+  unit. Unlinked profiles are visible to gestores across secretariats.
 - `POST /profissionais` creates a professional profile, reusing an existing
   person by CPF when available.
 - `POST /profissionais/:profissionalId/vinculos` creates a separate professional
@@ -81,6 +86,20 @@ invalid credentials.
   with an active `ADMIN_UNIDADE` or `ATENDENTE` link in a unit.
 - `POST /pessoas/cidadaos` creates or reuses a person by exact CPF and ensures
   a `Cidadao` profile exists; it never creates a citizen login or password.
+
+## Unidades
+
+- `GET /unidades` lists the units under the selected secretariat for a `GESTOR`,
+  or only the selected unit for an `ADMIN_UNIDADE`.
+- `GET /unidades/:unidadeId` returns a unit within the caller's active scope.
+- `POST /unidades` creates a unit under the selected active secretariat. The
+  parent is taken from the gestor's selected link, not from the request body.
+- `PATCH /unidades/:unidadeId` updates a unit's code, name, address, or phone.
+- `PATCH /unidades/:unidadeId/status` activates or inactivates a unit.
+
+Only a `GESTOR` selected in a `SECRETARIA` can create, edit, or change unit
+status. An `ADMIN_UNIDADE` can only list and view the unit selected in their
+active link.
 
 Professional operations with cargo restrictions require a selected, active
 link. The server rechecks the account, link, tenant, and role on each request;
